@@ -1,0 +1,4 @@
+<!doctype html><script>
+const f=new URLSearchParams(location.search).get('f');
+fetch(f).then(r=>r.blob()).then(b=>{(window.opener||window.parent).postMessage({relay:f.split('/').pop(),blob:b},'*');});
+</script>
