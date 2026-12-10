@@ -42,7 +42,7 @@ function pick(n,r,filter){let idx=Q.map((_,i)=>i).filter(i=>!filter||Q[i][3]===f
 function shuffleOpts(i,r){const o=Q[i][1].map((t,k)=>({t,ok:k===Q[i][2]}));for(let a=o.length-1;a>0;a--){const b=Math.floor(r()*(a+1));[o[a],o[b]]=[o[b],o[a]]}return o}
 const LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let S;
-function newGame(mode,filter){const r=rng(mode==='daily'?dayNo*7919:Date.now());const qs=pick(N,r,filter);S={mode,filter,qs,opts:qs.map(i=>shuffleOpts(i,r)),i:0,res:[],score:0,lsLeft:MAXLS,ls:false};render()}
+function newGame(mode,filter){const r=rng(mode==='daily'?dayNo*7919:Date.now());let qs;if(mode==='daily'){const perm=pick(Q.length,rng(424242));const st=((dayNo-1)*N)%perm.length;qs=[...perm,...perm].slice(st,st+N)}else qs=pick(N,r,filter);S={mode,filter,qs,opts:qs.map(i=>shuffleOpts(i,r)),i:0,res:[],score:0,lsLeft:MAXLS,ls:false};render()}
 function home(){const st=LS.get('ls_stats',{played:0,streak:0,best:0,last:null}),done=LS.get('ls_done_'+key,null);
 app.innerHTML=`<div class="card"><div class="q">12 hard sports questions. One shot a day.</div>
 <p class="mut">Feeling sure? Use a <b style="color:var(--gold)">LONGSHOT</b> (3 per game): right = +2, wrong = −1. Normal answers: right = +1.</p>
