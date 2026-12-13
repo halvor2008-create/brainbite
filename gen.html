@@ -1,0 +1,81 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>gen</title></head><body style="background:#000;color:#fff;font:12px sans-serif"><div id="st">ready</div><script>
+window.MK = (() => {
+  const W = 1080, H = 1920;
+  const db = () => new Promise((ok, no) => { const r = indexedDB.open('aivid', 1); r.onupgradeneeded = () => r.result.createObjectStore('v'); r.onsuccess = () => ok(r.result); r.onerror = no; });
+  const put = async (k, v) => { const d = await db(); return new Promise(ok => { const t = d.transaction('v', 'readwrite'); t.objectStore('v').put(v, k); t.oncomplete = ok; }); };
+  const get = async (k) => { const d = await db(); return new Promise(ok => { const q = d.transaction('v').objectStore('v').get(k); q.onsuccess = () => ok(q.result); }); };
+  const keys = async () => { const d = await db(); return new Promise(ok => { const q = d.transaction('v').objectStore('v').getAllKeys(); q.onsuccess = () => ok(q.result); }); };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function img(prompt, seed) {
+    for (let i = 0; i < 6; i++) {
+      try {
+        const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt + ', vertical composition, highly detailed, vibrant colors') + '?width=1080&height=1920&nologo=true&seed=' + seed;
+        const r = await fetch(u); if (r.ok) { const b = await r.blob(); if (b.size > 15000) return b; }
+      } catch (e) { }
+      await sleep(20000);
+    }
+    throw 'img fail';
+  }
+  async function fetchImgs(key, prompts, seed) {
+    for (let i = 0; i < prompts.length; i++) {
+      const k = key + '_img' + i;
+      if (!(await get(k))) { await put(k, await img(prompts[i], seed + i)); if (i < prompts.length - 1) await sleep(16000); }
+    }
+    return 'ok';
+  }
+  function wrap(ctx, text, maxW) { const words = text.split(' '); const lines = []; let l = ''; for (const w of words) { const t = l ? l + ' ' + w : w; if (ctx.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } if (l) lines.push(l); return lines; }
+  function caption(ctx, text, y, size, color) {
+    ctx.font = `900 ${size}px "Arial Black", Impact, sans-serif`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    const lines = wrap(ctx, text, W - 140);
+    lines.forEach((ln, i) => { const yy = y + i * size * 1.12; ctx.lineWidth = size * 0.18; ctx.strokeStyle = '#000'; ctx.strokeText(ln, W / 2, yy); ctx.fillStyle = color || '#fff'; ctx.fillText(ln, W / 2, yy); });
+  }
+  function music(actx, dest, dur, base) {
+    const t0 = actx.currentTime + 0.05; const g = actx.createGain(); g.gain.value = 0.25; g.connect(dest);
+    const notes = [0, 3, 7, 10, 7, 3, 5, 8].map(n => base * Math.pow(2, n / 12));
+    for (let b = 0; b < dur * 2; b++) {
+      const t = t0 + b * 0.5;
+      const k = actx.createOscillator(), kg = actx.createGain(); k.frequency.setValueAtTime(140, t); k.frequency.exponentialRampToValueAtTime(40, t + 0.15); kg.gain.setValueAtTime(0.9, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 0.2); k.connect(kg); kg.connect(g); k.start(t); k.stop(t + 0.25);
+      const o = actx.createOscillator(), og = actx.createGain(); o.type = 'triangle'; o.frequency.value = notes[b % 8] * 2; og.gain.setValueAtTime(0.0001, t); og.gain.linearRampToValueAtTime(0.25, t + 0.03); og.gain.exponentialRampToValueAtTime(0.001, t + 0.45); o.connect(og); og.connect(g); o.start(t); o.stop(t + 0.5);
+    }
+    const p = actx.createOscillator(), pg = actx.createGain(); p.type = 'sawtooth'; p.frequency.value = base / 2; pg.gain.value = 0.05; const f = actx.createBiquadFilter(); f.frequency.value = 600; p.connect(f); f.connect(pg); pg.connect(g); p.start(t0); p.stop(t0 + dur);
+  }
+  async function render(key, s) {
+    const bmps = []; for (let i = 0; i < s.scenes.length; i++) bmps.push(await createImageBitmap(await get(key + '_img' + i)));
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+    const SD = 3.6, END = 2.6, total = s.scenes.length * SD + END;
+    const vs = c.captureStream(30); const actx = new AudioContext(); const dest = actx.createMediaStreamDestination(); music(actx, dest, total + 0.5, s.base || 220);
+    const stream = new MediaStream([vs.getVideoTracks()[0], dest.stream.getAudioTracks()[0]]);
+    const rec = new MediaRecorder(stream, { mimeType: 'video/mp4;codecs=avc1', videoBitsPerSecond: 8e6 }); const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const done = new Promise(r => rec.onstop = r); rec.start(500); const t0 = performance.now();
+    const draw = () => {
+      const t = (performance.now() - t0) / 1000; const si = Math.min(Math.floor(t / SD), s.scenes.length - 1); const lt = t - si * SD;
+      const bm = bmps[si]; const z = 1 + 0.12 * Math.min(lt / SD, 1.4) + (si % 2 ? 0.05 : 0); const dx = (si % 2 ? -1 : 1) * 30 * lt / SD;
+      const sc = Math.max(W / bm.width, H / bm.height) * z; const w = bm.width * sc, h = bm.height * sc;
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.drawImage(bm, (W - w) / 2 + dx, (H - h) / 2, w, h);
+      if (lt < 0.25 && si > 0) { ctx.fillStyle = `rgba(255,255,255,${1 - lt / 0.25})`; ctx.fillRect(0, 0, W, H); }
+      const g = ctx.createLinearGradient(0, 0, 0, 700); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 700);
+      if (t < s.scenes.length * SD) { const pop = Math.min(1, lt / 0.2); caption(ctx, s.scenes[si], 330, Math.round(92 * (0.8 + 0.2 * pop)), si === s.scenes.length - 1 ? '#FFE135' : '#fff'); }
+      else { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, W, H); caption(ctx, s.end1, 760, 96, '#FFE135'); caption(ctx, s.end2, 1060, 72, '#fff'); }
+      ctx.font = '700 34px Arial'; ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillText('AI-generated', W - 40, H - 60);
+      if (t < total) setTimeout(draw, 33); else rec.stop();
+    };
+    draw(); await done; actx.close();
+    const blob = new Blob(chunks, { type: 'video/mp4' }); await put(key + '_mp4', blob); return [key, blob.size];
+  }
+  return { put, get, keys, fetchImgs, render };
+})(); 
+
+const st=m=>document.getElementById('st').textContent=m;
+async function getImgs(key,prompts,seed){const sl=ms=>new Promise(r=>setTimeout(r,ms)); let first=true;
+ for(let i=0;i<prompts.length;i++){const k=key+'_img'+i; if(await MK.get(k)) continue;
+  for(let a=0;a<10;a++){ if(!first) await sl(48000); first=false; st(key+' img '+i+' try '+a);
+   try{const r=await fetch('https://image.pollinations.ai/prompt/'+encodeURIComponent(prompts[i]+', vertical composition, highly detailed, vibrant colors')+'?width=1080&height=1920&nologo=true&seed='+(seed+i+a)); if(r.ok){const b=await r.blob(); if(b.size>15000){await MK.put(k,b); break}}}catch(e){} }}}
+let busy=false;
+addEventListener('message',async e=>{const d=e.data||{};
+ if(d.cmd==='ping'){e.source.postMessage({cmd:'pong'},'*');return}
+ if(d.cmd==='make'){ if(busy){e.source.postMessage({cmd:'busy',key:d.key},'*');return} busy=true;
+  try{ let b=await MK.get(d.key+'_mp4'); if(!b){ await getImgs(d.key,d.s.p,d.s.seed); st(d.key+' render'); await MK.render(d.key,d.s); b=await MK.get(d.key+'_mp4'); }
+   st(d.key+' done '+b.size); e.source.postMessage({cmd:'video',key:d.key,blob:b},'*'); }
+  catch(err){ e.source.postMessage({cmd:'err',key:d.key,err:String(err)},'*') } busy=false; }
+});
+</script></body></html>
